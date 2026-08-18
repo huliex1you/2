@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>تسليم</title>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&family=Tajawal:wght@400;500;700&display=swap" rel="stylesheet">
+    
+    <!-- SheetJS for Excel -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    
+    <!-- Babel for JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <!-- html2pdf for PDF Export -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+
+    <style>
+        body {
+            font-family: 'Tajawal', sans-serif;
+            background-color: #f3f4f6;
+        }
+        h1, h2, h3, .font-cairo {
+            font-family: 'Cairo', sans-serif;
+        }
+
+        /* إعدادات الطباعة لضمان طباعة كافة النماذج وعدم القص */
+        @media print {
+            @page {
+                size: A4;
+                margin: 10mm;
+            }
+            body, html, #root {
+                height: auto !important;
+                min-height: 100% !important;
+                overflow: visible !important;
+                background-color: white !important;
+            }
+            .flex-container {
+                display: block !important;
+                height: auto !important;
+                overflow: visible !important;
+            }
+            .print-area {
+                display: block !important;
+                width: 100% !important;
+                overflow: visible !important;
+            }
+            .sidebar-area, .no-print {
+                display: none !important;
+            }
+            .page-break {
+                page-break-after: always;
+            }
+            * {
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+            }
+            .shadow-sm, .shadow-xl {
+                box-shadow: none !important;
+            }
+        }
+
+        /* تنسيقات إضافية لضمان تصدير PDF بشكل سليم بدون قص */
+        body.pdf-export-mode, body.pdf-export-mode #root, body.pdf-export-mode .flex-container, body.pdf-export-mode .print-area {
+            height: auto !important;
+            overflow: visible !important;
+            background-color: white !important;
+        }
+        body.pdf-export-mode .sidebar-area, body.pdf-export-mode .no-print {
+            display: none !important;
+        }
+        body.pdf-export-mode .shadow-sm {
+            box-shadow: none !important;
+            border: none !important;
+        }
+        body.pdf-export-mode .page-break {
+            page-break-after: always;
+        }
+
+        /* تخصيص شريط التمرير */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #f1f1f1; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+        /* ألوان هوية قيم */
+        .text-qyem-blue { color: #1e3a8a; }
+        .bg-qyem-blue { background-color: #1e3a8a; }
+        .border-qyem-blue { border-color: #1e3a8a; }
+        .bg-qyem-light { background-color: #e0f2fe; }
+    </style>
+</head>
+<body class="overflow-hidden text-gray-800 h-screen">
+
+    <div id="root" class="h-full"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useRef } = React;
+
+        const FooterGraphics = () => (
+            <div className="relative w-48 h-32 opacity-80 pointer-events-none">
+                <div className="absolute bottom-0 left-0 w-24 h-24 bg-blue-600 rounded-sm"></div>
+                <div className="absolute bottom-4 left-16 w-20 h-20 bg-blue-400 rounded-sm"></div>
+                <div className="absolute bottom-12 left-8 w-16 h-16 bg-blue-300 rounded-sm"></div>
+                <div className="absolute bottom-20 left-24 w-12 h-12 bg-blue-500 rounded-sm"></div>
+                <div className="absolute bottom-2 left-32 w-8 h-8 bg-blue-800 rounded-sm"></div>
+                <div className="absolute bottom-8 left-40 w-6 h-6 bg-blue-200 rounded-sm"></div>
+            </div>
+        );
+
+        const ReceiptForm = ({ data, deliveryType, isLast, manager, supervisor, stamp, stampPos, isPlacingStamp, onPlaceStamp, onDelete }) => {
+            
+            const handleFormClick = (e) => {
+                if (isPlacingStamp) {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const x = ((e.clientX - rect.left) / rect.width) * 100;
+                    const y = ((e.clientY - rect.top) / rect.height) * 100;
+                    onPlaceStamp({ x, y });
+                }
+            };
+
+            return (
+                <div 
+                    onClick={handleFormClick}
+                    className={`bg-white w-full max-w-4xl mx-auto p-10 relative flex flex-col shadow-sm mb-8 print:mb-0 print:h-[1050px] ${!isLast ? 'page-break' : ''} ${isPlacingStamp ? 'cursor-crosshair border-2 border-dashed border-blue-400' : ''}`}
+                >
+                    
+                    {/* زر الحذف يظهر فقط في المعاينة */}
+                    {onDelete && (
+                        <button 
+                            onClick={onDelete}
+                            className="absolute top-6 left-6 w-10 h-10 flex items-center justify-center bg-red-50 text-red-500 rounded-full hover:bg-red-100 hover:text-red-700 transition-colors no-print z-20 shadow-sm border border-red-100"
+                            title="حذف هذا النموذج"
+                        >
+                            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                        </button>
+                    )}
+
+                    {/* الختم المثبت */}
+                    {stamp && stampPos && (
+                        <div 
+                            style={{ left: `${stampPos.x}%`, top: `${stampPos.y}%`, transform: 'translate(-50%, -50%)' }} 
+                            className="absolute z-10 opacity-90 pointer-events-none"
+                        >
+                            <img src={stamp} alt="ختم الشركة" className="w-40 h-40 object-contain mix-blend-multiply" />
+                        </div>
+                    )}
+
+                    {/* الترويسة */}
+                    <div className="flex justify-between items-start border-b-2 border-gray-100 pb-6 mb-8">
+                        <div className="text-right font-cairo font-bold text-gray-700 leading-relaxed text-lg">
+                            <p>المملكة العربية السعودية</p>
+                            <p>القصيم - بريدة</p>
+                            <p className="text-qyem-blue text-xl mt-1">شركة قيم التعلم الأهلية</p>
+                        </div>
+                        <div className="text-left flex flex-col items-center justify-center">
+                            <img src="wzExH26_.jpg" alt="شعار شركة قيم" className="h-28 object-contain mix-blend-multiply" />
+                        </div>
+                    </div>
+
+                    {/* العنوان */}
+                    <div className="text-center mb-10">
+                        <h2 className="text-3xl font-bold text-qyem-blue underline decoration-2 underline-offset-8">
+                            استلام {deliveryType}
+                        </h2>
+                    </div>
+
+                    {/* نص الإقرار */}
+                    <div className="mb-8 text-xl leading-loose text-gray-800 relative z-10">
+                        <p>
+                            بيان استلام <span className="font-bold text-qyem-blue">({deliveryType})</span> الموظف المذكور بياناته أدناه لدى شركة قيم التعلم الأهلية.
+                        </p>
+                        {data['ملاحظات'] ? (
+                            <p className="mt-4 text-sm text-gray-600 bg-gray-50 p-4 border-r-4 border-qyem-blue rounded">
+                                {data['ملاحظات']}
+                            </p>
+                        ) : (
+                            <p className="mt-8 text-gray-400 select-none">
+                                ...........................................................................................................................................
+                            </p>
+                        )}
+                    </div>
+
+                    {/* جدول البيانات */}
+                    <div className="overflow-hidden relative z-10">
+                        <table className="w-full text-center border-collapse border-2 border-gray-400 mb-16 table-fixed">
+                            <thead>
+                                <tr className="bg-qyem-light text-qyem-blue font-bold text-base print:text-sm">
+                                    <th className="border-2 border-gray-400 py-3 px-2 w-[26%] whitespace-nowrap">اسم الموظف</th>
+                                    <th className="border-2 border-gray-400 py-3 px-2 w-[18%] whitespace-nowrap">رقم الهوية</th>
+                                    <th className="border-2 border-gray-400 py-3 px-2 w-[16%] whitespace-nowrap">التاريخ</th>
+                                    <th className="border-2 border-gray-400 py-3 px-2 w-[12%] whitespace-nowrap">الوظيفة</th>
+                                    <th className="border-2 border-gray-400 py-3 px-2 w-[15%] whitespace-nowrap">المبلغ</th>
+                                    <th className="border-2 border-gray-400 py-3 px-2 w-[13%] whitespace-nowrap">التوقيع</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr className="text-base print:text-sm font-medium h-16">
+                                    <td className="border-2 border-gray-400 py-2 px-2 text-right whitespace-nowrap overflow-hidden text-ellipsis" title={data['اسم الموظف']}>{data['اسم الموظف'] || '-'}</td>
+                                    <td className="border-2 border-gray-400 py-2 px-2 text-center whitespace-nowrap overflow-hidden text-ellipsis" title={data['رقم الهوية']}>{data['رقم الهوية'] || '-'}</td>
+                                    <td className="border-2 border-gray-400 py-2 px-2 text-center whitespace-nowrap overflow-hidden text-ellipsis" title={data['التاريخ']}>{data['التاريخ'] || '-'}</td>
+                                    <td className="border-2 border-gray-400 py-2 px-2 text-center whitespace-nowrap overflow-hidden text-ellipsis" title={data['الوظيفة']}>{data['الوظيفة'] || '-'}</td>
+                                    <td className="border-2 border-gray-400 py-2 px-2 text-center font-bold whitespace-nowrap overflow-hidden text-ellipsis" title={data['المبلغ']}>{data['المبلغ'] ? `${data['المبلغ']} ريال` : '-'}</td>
+                                    <td className="border-2 border-gray-400 py-2 px-2"></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    {/* التوقيعات */}
+                    <div className="flex justify-between items-start mt-auto mb-20 px-10 relative z-10">
+                        <div className="text-center w-56">
+                            <h3 className="font-bold text-xl text-gray-700 mb-8">{manager.title}</h3>
+                            <p className="text-lg font-cairo">{manager.name}</p>
+                            <div className="h-16 mt-2 relative flex justify-center items-center">
+                                {manager.signature ? (
+                                    <img src={manager.signature} alt="توقيع مدير" className="max-h-16 object-contain mix-blend-multiply" />
+                                ) : (
+                                    <svg className="w-32 h-16 absolute left-1/2 -translate-x-1/2 top-0 opacity-20" viewBox="0 0 100 50" fill="none" stroke="#1e3a8a" strokeWidth="2" strokeLinecap="round">
+                                        <path d="M10,30 Q20,10 40,30 T70,10 T90,30" />
+                                        <path d="M30,40 Q50,20 80,40" />
+                                    </svg>
+                                )}
+                            </div>
+                        </div>
+                        <div className="text-center w-56">
+                            <h3 className="font-bold text-xl text-gray-700 mb-8">{supervisor.title}</h3>
+                            <p className="text-lg font-cairo">{supervisor.name}</p>
+                            <div className="h-16 mt-2 relative flex justify-center items-center">
+                                {supervisor.signature ? (
+                                    <img src={supervisor.signature} alt="توقيع مشرف" className="max-h-16 object-contain mix-blend-multiply" />
+                                ) : (
+                                    <svg className="w-32 h-16 absolute left-1/2 -translate-x-1/2 top-0 opacity-20" viewBox="0 0 100 50" fill="none" stroke="#1e3a8a" strokeWidth="2" strokeLinecap="round">
+                                        <path d="M20,25 C40,5 60,45 80,25" />
+                                        <path d="M40,35 C50,15 70,35 60,15" />
+                                    </svg>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* التذييل */}
+                    <div className="mt-auto border-t-2 border-gray-200 pt-6 flex justify-between items-end relative overflow-hidden">
+                        <FooterGraphics />
+                        <div className="text-right text-sm text-gray-600 font-medium z-10 space-y-1">
+                            <p className="flex justify-end items-center gap-2">info@qyem-q.edu.sa <span className="text-qyem-blue">✉</span></p>
+                            <p className="flex justify-end items-center gap-2">www.qyem-q.edu.sa <span className="text-qyem-blue">🌐</span></p>
+                            <p className="flex justify-end items-center gap-2">@qyem_sa <span className="text-qyem-blue">𝕏</span></p>
+                            <div className="h-px w-full bg-gray-300 my-2"></div>
+                            <p>القصيم - بريدة - الدائري الغربي 📍</p>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const App = () => {
+            const jobsList = ["معلم", "معلمة", "إداري", "إدارية", "عامل", "عاملة", "حارس", "حارسة"];
+            const todayDate = new Date().toISOString().split('T')[0];
+
+            const [deliveryType, setDeliveryType] = useState('مرتب');
+            const [customDeliveryType, setCustomDeliveryType] = useState('');
+            
+            // البداية بقائمة فارغة
+            const [employeesData, setEmployeesData] = useState([]);
+            
+            const fileInputRef = useRef(null);
+
+            // إعدادات الموقعين
+            const [manager, setManager] = useState({ title: 'مدير الخدمات المساندة', name: 'م. عبدالعزيز الفهيد', signature: null });
+            const [supervisor, setSupervisor] = useState({ title: 'المشرف العام', name: 'د. بندر بن عبدالعزيز المحيميد', signature: null });
+            
+            // إعدادات الختم
+            const [stamp, setStamp] = useState(null);
+            const [isPlacingStamp, setIsPlacingStamp] = useState(false);
+            const [stampPos, setStampPos] = useState(null);
+            const [mousePos, setMousePos] = useState({ x: 0, y: 0 });
+            
+            const [manualData, setManualData] = useState({ 
+                "اسم الموظف": "", 
+                "رقم الهوية": "", 
+                "التاريخ": todayDate, 
+                "الوظيفة": jobsList[0], 
+                "المبلغ": "", 
+                "ملاحظات": "" 
+            });
+
+            const displayDeliveryType = deliveryType === 'آخر' ? customDeliveryType || '________' : deliveryType;
+
+            // تتبع حركة الماوس للختم العائم
+            useEffect(() => {
+                const handleMouseMove = (e) => {
+                    if (isPlacingStamp) {
+                        setMousePos({ x: e.clientX, y: e.clientY });
+                    }
+                };
+                window.addEventListener('mousemove', handleMouseMove);
+                return () => window.removeEventListener('mousemove', handleMouseMove);
+            }, [isPlacingStamp]);
+
+            const handleDeleteEmployee = (index) => {
+                const newData = [...employeesData];
+                newData.splice(index, 1);
+                setEmployeesData(newData);
+            };
+
+            const handleClearAll = () => setEmployeesData([]);
+
+            const handleImageUpload = (e, role) => {
+                const file = e.target.files[0];
+                if (file) {
+                    const reader = new FileReader();
+                    reader.onload = (evt) => {
+                        const result = evt.target.result;
+                        if (role === 'manager') setManager(prev => ({...prev, signature: result}));
+                        else if (role === 'supervisor') setSupervisor(prev => ({...prev, signature: result}));
+                        else if (role === 'stamp') {
+                            setStamp(result);
+                            setIsPlacingStamp(true); // بدء وضع الختم فور الرفع
+                            setStampPos(null);
+                        }
+                    };
+                    reader.readAsDataURL(file);
+                }
+            };
+
+            const handleAddManualData = () => {
+                if(manualData['اسم الموظف']) {
+                    setEmployeesData([...employeesData, {...manualData}]);
+                    setManualData({
+                        "اسم الموظف": "", 
+                        "رقم الهوية": "", 
+                        "التاريخ": todayDate, 
+                        "الوظيفة": jobsList[0], 
+                        "المبلغ": "", 
+                        "ملاحظات": ""
+                    });
+                } else {
+                    alert("الرجاء إدخال اسم الموظف على الأقل");
+                }
+            };
+
+            const downloadTemplate = () => {
+                const ws = XLSX.utils.json_to_sheet([{ "اسم الموظف": "", "رقم الهوية": "", "التاريخ": "", "الوظيفة": "", "المبلغ": "", "ملاحظات": "" }]);
+                ws['!cols'] = [{wch: 30}, {wch: 15}, {wch: 15}, {wch: 20}, {wch: 15}, {wch: 40}];
+                const wb = XLSX.utils.book_new();
+                XLSX.utils.book_append_sheet(wb, ws, "البيانات");
+                XLSX.writeFile(wb, "قالب_البيانات.xlsx");
+            };
+
+            const handleFileUpload = (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = (evt) => {
+                    try {
+                        const wb = XLSX.read(evt.target.result, { type: 'binary' });
+                        const data = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]]);
+                        if (data && data.length > 0) {
+                            setEmployeesData(prev => [...prev, ...data]);
+                        }
+                    } catch (error) { alert('خطأ في قراءة الملف.'); }
+                };
+                reader.readAsBinaryString(file);
+                e.target.value = null; // إعادة تعيين الحقل
+            };
+
+            const handlePrint = () => window.print();
+
+            const handleExportPDF = async () => {
+                const element = document.getElementById('pdf-content-wrapper');
+                
+                // إضافة كلاس لإخفاء الأزرار الجانبية وترتيب المحتوى لـ html2pdf
+                document.body.classList.add('pdf-export-mode');
+                
+                const opt = {
+                    margin:       0,
+                    filename:     'نماذج_التسليم.pdf',
+                    image:        { type: 'jpeg', quality: 0.98 },
+                    html2canvas:  { scale: 2, useCORS: true },
+                    jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' },
+                    pagebreak:    { mode: ['css', 'legacy'] }
+                };
+                
+                try {
+                    await html2pdf().set(opt).from(element).save();
+                } finally {
+                    document.body.classList.remove('pdf-export-mode');
+                }
+            };
+
+            return (
+                <div className="flex-container flex h-screen bg-gray-100">
+                    
+                    {/* الختم العائم (يتبع الماوس) */}
+                    {isPlacingStamp && stamp && (
+                        <div style={{
+                            position: 'fixed', left: mousePos.x, top: mousePos.y, 
+                            transform: 'translate(-50%, -50%)', zIndex: 9999, 
+                            pointerEvents: 'none', opacity: 0.7
+                        }}>
+                            <img src={stamp} alt="ختم عائم" className="w-40 h-40 object-contain mix-blend-multiply drop-shadow-xl" />
+                        </div>
+                    )}
+
+                    {/* القائمة الجانبية */}
+                    <aside className="sidebar-area w-96 bg-white shadow-xl flex flex-col z-10 no-print h-screen overflow-hidden">
+                        <div className="p-6 border-b border-gray-200 bg-qyem-blue text-white shrink-0">
+                            <h2 className="text-xl font-cairo font-bold flex items-center gap-2">
+                                <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"></path></svg>
+                                تسليم
+                            </h2>
+                            <p className="text-sm mt-2 opacity-90 border-t border-blue-700 pt-2 font-medium">منصة إصدار النماذج - شركة قيم</p>
+                            <p className="text-[11px] mt-1 opacity-70">برمجة ودعم فني أ.مازن بن عبدالوهاب الشقحاء</p>
+                        </div>
+
+                        <div className="p-6 flex-1 overflow-y-auto flex flex-col gap-6 custom-scrollbar">
+                            
+                            {/* نوع الاستلام */}
+                            <div className="space-y-4">
+                                <div>
+                                    <label className="block text-sm font-bold text-gray-700 mb-2">نوع الاستلام</label>
+                                    <select value={deliveryType} onChange={(e) => setDeliveryType(e.target.value)} className="w-full border border-gray-300 rounded-lg px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-qyem-blue bg-gray-50 cursor-pointer">
+                                        <option value="مرتب">مرتب</option>
+                                        <option value="سلفة">سلفة</option>
+                                        <option value="مكافأة">مكافأة</option>
+                                        <option value="آخر">آخر (مخصص)</option>
+                                    </select>
+                                </div>
+                                {deliveryType === 'آخر' && (
+                                    <div>
+                                        <input type="text" placeholder="اكتب النوع المخصص..." value={customDeliveryType} onFocus={(e) => e.target.select()} onChange={(e) => setCustomDeliveryType(e.target.value)} className="w-full border border-gray-300 rounded-lg px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-qyem-blue bg-gray-50" />
+                                    </div>
+                                )}
+                            </div>
+                            <hr className="border-gray-200" />
+
+                            {/* إعدادات الموقعين والختم */}
+                            <div className="space-y-4">
+                                <h3 className="text-sm font-bold text-gray-700 mb-2 border-b pb-1">إعدادات الموقعين والختم</h3>
+                                
+                                <div className="bg-gray-50 p-3 rounded-lg border border-gray-200 space-y-2">
+                                    <p className="text-xs font-bold text-gray-600">الموقع الأول:</p>
+                                    <input type="text" value={manager.title} onFocus={(e) => e.target.select()} onChange={e => setManager({...manager, title: e.target.value})} placeholder="المنصب" className="w-full border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:border-qyem-blue" />
+                                    <input type="text" value={manager.name} onFocus={(e) => e.target.select()} onChange={e => setManager({...manager, name: e.target.value})} placeholder="الاسم" className="w-full border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:border-qyem-blue" />
+                                    <div>
+                                        <label className="block text-xs text-gray-500 mb-1">صورة التوقيع:</label>
+                                        <input type="file" accept="image/*" onChange={e => handleImageUpload(e, 'manager')} className="w-full text-xs" />
+                                    </div>
+                                </div>
+
+                                <div className="bg-gray-50 p-3 rounded-lg border border-gray-200 space-y-2">
+                                    <p className="text-xs font-bold text-gray-600">الموقع الثاني:</p>
+                                    <input type="text" value={supervisor.title} onFocus={(e) => e.target.select()} onChange={e => setSupervisor({...supervisor, title: e.target.value})} placeholder="المنصب" className="w-full border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:border-qyem-blue" />
+                                    <input type="text" value={supervisor.name} onFocus={(e) => e.target.select()} onChange={e => setSupervisor({...supervisor, name: e.target.value})} placeholder="الاسم" className="w-full border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:border-qyem-blue" />
+                                    <div>
+                                        <label className="block text-xs text-gray-500 mb-1">صورة التوقيع:</label>
+                                        <input type="file" accept="image/*" onChange={e => handleImageUpload(e, 'supervisor')} className="w-full text-xs" />
+                                    </div>
+                                </div>
+
+                                <div className="bg-blue-50 p-3 rounded-lg border border-blue-200 space-y-2">
+                                    <p className="text-xs font-bold text-blue-800">ختم المؤسسة:</p>
+                                    <input type="file" accept="image/*" onChange={e => handleImageUpload(e, 'stamp')} className="w-full text-xs" />
+                                    {stamp && !isPlacingStamp && (
+                                        <button onClick={() => { setIsPlacingStamp(true); setStampPos(null); }} className="w-full text-xs bg-blue-100 text-blue-700 py-1.5 rounded border border-blue-200 hover:bg-blue-200 transition-colors font-bold">
+                                            إعادة تحديد مكان الختم
+                                        </button>
+                                    )}
+                                    {isPlacingStamp && (
+                                        <p className="text-[11px] text-red-600 font-bold animate-pulse text-center">
+                                            انقر على أي نموذج لتثبيت الختم
+                                        </p>
+                                    )}
+                                </div>
+                            </div>
+                            <hr className="border-gray-200" />
+
+                            {/* الإدخال اليدوي */}
+                            <div className="space-y-3 pb-2">
+                                <h3 className="text-sm font-bold text-gray-700 mb-2 border-b pb-1">إضافة موظف يدوياً</h3>
+                                <input type="text" placeholder="اسم الموظف *" value={manualData['اسم الموظف']} onFocus={(e) => e.target.select()} onChange={e => setManualData({...manualData, 'اسم الموظف': e.target.value})} className="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:ring-1 focus:ring-qyem-blue focus:outline-none" />
+                                <div className="grid grid-cols-2 gap-2">
+                                    <input type="text" placeholder="رقم الهوية" value={manualData['رقم الهوية']} onFocus={(e) => e.target.select()} onChange={e => setManualData({...manualData, 'رقم الهوية': e.target.value})} className="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:ring-1 focus:ring-qyem-blue focus:outline-none" />
+                                    <input type="date" value={manualData['التاريخ']} onChange={e => setManualData({...manualData, 'التاريخ': e.target.value})} className="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:ring-1 focus:ring-qyem-blue focus:outline-none bg-white cursor-pointer" />
+                                    
+                                    <select value={manualData['الوظيفة']} onChange={e => setManualData({...manualData, 'الوظيفة': e.target.value})} className="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:ring-1 focus:ring-qyem-blue focus:outline-none bg-white cursor-pointer">
+                                        {jobsList.map(j => <option key={j} value={j}>{j}</option>)}
+                                    </select>
+                                    <input type="text" placeholder="المبلغ" value={manualData['المبلغ']} onFocus={(e) => e.target.select()} onChange={e => setManualData({...manualData, 'المبلغ': e.target.value})} className="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:ring-1 focus:ring-qyem-blue focus:outline-none" />
+                                </div>
+                                <input type="text" placeholder="ملاحظات (اختياري)" value={manualData['ملاحظات']} onFocus={(e) => e.target.select()} onChange={e => setManualData({...manualData, 'ملاحظات': e.target.value})} className="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:ring-1 focus:ring-qyem-blue focus:outline-none" />
+                                <button onClick={handleAddManualData} className="w-full bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 font-bold py-2 px-4 rounded-lg transition-colors text-sm flex items-center justify-center gap-2">
+                                    <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 4v16m8-8H4"></path></svg>
+                                    إضافة للقائمة
+                                </button>
+                            </div>
+                            <hr className="border-gray-200" />
+
+                            {/* إدارة البيانات والاستيراد */}
+                            <div className="space-y-4">
+                                <div>
+                                    <h3 className="text-sm font-bold text-gray-700 mb-2">استيراد من إكسل</h3>
+                                    <button onClick={downloadTemplate} className="w-full mb-2 flex items-center justify-center gap-2 bg-green-50 text-green-700 border border-green-200 hover:bg-green-100 font-bold py-2 px-4 rounded-lg transition-colors text-sm">
+                                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                                        تنزيل قالب إكسل
+                                    </button>
+                                    <input type="file" accept=".xlsx, .xls" onChange={handleFileUpload} ref={fileInputRef} className="hidden" />
+                                    <button onClick={() => fileInputRef.current.click()} className="w-full flex items-center justify-center gap-2 bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100 font-bold py-2 px-4 rounded-lg transition-colors text-sm">
+                                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path></svg>
+                                        رفع بيانات الموظفين
+                                    </button>
+                                </div>
+                                
+                                {employeesData.length > 0 && (
+                                    <div className="flex justify-between items-center bg-green-50 p-3 rounded-lg border border-green-100 mt-2">
+                                        <p className="text-sm text-green-700 font-bold">العدد: {employeesData.length}</p>
+                                        <button onClick={handleClearAll} className="text-xs text-red-600 hover:text-red-800 font-bold px-3 py-1.5 bg-red-100 hover:bg-red-200 rounded-md transition-colors flex items-center gap-1">
+                                            إلغاء الكل
+                                        </button>
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* أزرار الطباعة والتصدير */}
+                            <div className="mt-4 flex flex-col gap-3 pb-6">
+                                <button onClick={handlePrint} disabled={employeesData.length === 0} className={`w-full flex items-center justify-center gap-2 font-bold py-4 px-4 rounded-lg shadow-md transition-all ${employeesData.length === 0 ? 'bg-gray-300 text-gray-500 cursor-not-allowed shadow-none' : 'bg-qyem-blue text-white hover:bg-blue-800 hover:shadow-lg'}`}>
+                                    <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"></path></svg>
+                                    طباعة كل النماذج دفعة واحدة
+                                </button>
+                                <button onClick={handleExportPDF} disabled={employeesData.length === 0} className={`w-full flex items-center justify-center gap-2 font-bold py-3 px-4 rounded-lg border-2 transition-all text-sm ${employeesData.length === 0 ? 'border-gray-200 text-gray-400 cursor-not-allowed' : 'border-red-600 text-red-600 hover:bg-red-600 hover:text-white'}`}>
+                                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+                                    تصدير بصيغة PDF
+                                </button>
+                                <p className="text-[11px] text-center text-gray-500 font-medium">سيتم إنشاء صفحة A4 منفصلة لكل موظف تلقائياً.</p>
+                            </div>
+                        </div>
+                    </aside>
+
+                    {/* منطقة المعاينة */}
+                    <main className="print-area flex-1 overflow-y-auto p-8 relative h-screen">
+                        <div id="pdf-content-wrapper" className="w-full h-full">
+                            {employeesData.length === 0 ? (
+                                <div className="max-w-4xl mx-auto bg-white rounded-lg p-12 text-center text-gray-500 shadow-sm no-print flex flex-col items-center justify-center min-h-[50vh]">
+                                    <svg className="w-16 h-16 mb-4 text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 13h6m-3-3v6m5 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+                                    <p className="text-xl font-bold">المعاينة فارغة</p>
+                                    <p className="mt-2 text-sm">أضف موظفين يدوياً أو ارفع ملف إكسل لرؤية النماذج وتجهيزها للطباعة.</p>
+                                </div>
+                            ) : (
+                                employeesData.map((emp, index) => (
+                                    <ReceiptForm 
+                                        key={index} 
+                                        data={emp} 
+                                        deliveryType={displayDeliveryType}
+                                        isLast={index === employeesData.length - 1}
+                                        manager={manager}
+                                        supervisor={supervisor}
+                                        stamp={stamp}
+                                        stampPos={stampPos}
+                                        isPlacingStamp={isPlacingStamp}
+                                        onPlaceStamp={(pos) => {
+                                            setStampPos(pos);
+                                            setIsPlacingStamp(false);
+                                        }}
+                                        onDelete={() => handleDeleteEmployee(index)}
+                                    />
+                                ))
+                            )}
+                        </div>
+                    </main>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
